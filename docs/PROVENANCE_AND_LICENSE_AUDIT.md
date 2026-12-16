@@ -4,19 +4,21 @@
 
 | Asset | Identifier / Source | Version / Commit | License / Terms | Redistribution in Git |
 | :--- | :--- | :--- | :--- | :--- |
-| CardioQuant codebase | Original repository code | Local workspace | MIT License (code only) | Yes |
+| CardioQuant codebase (Rust + Python) | Original repository code | `v0.2.0` | MIT License (code only) | Yes |
 | MONAI `ventricular_short_axis_3label` | `https://huggingface.co/MONAI/ventricular_short_axis_3label/tree/0.3.5` | `v0.3.5` | MIT License (`Copyright (c) 2022 Eric Kerfoot`) | Excluded (`artifacts/` in `.gitignore`); acquired via `scripts/download_model.py` |
 | ACDC Dataset | `https://www.creatis.insa-lyon.fr/Challenge/acdc/` | 150-patient release (`training` 100, `testing` 50) | CC BY-NC-SA 4.0, non-commercial research only, mandatory citation | Excluded (`ACDC database/` in `.gitignore`) |
 | M&Ms Dataset (optional adapter) | `https://www.ub.edu/mnms/` | Not staged locally | UB academic research DTA / registration required | Excluded (`data/` in `.gitignore`); not redistributed |
 | MONAI framework & `monai[fire]` | `https://github.com/Project-MONAI/MONAI` | `1.6.2` | Apache-2.0 | Dependency only |
+| Rust crates (`Cargo.toml`) | crates.io (`axum`, `safetensors`, `matrixmultiply`, `rayon`, `flate2`, `png`, `clap`, `tokio`) | Pinned in `Cargo.lock` | MIT / Apache-2.0 | Dependencies only |
 | PyTorch, NiBabel, SimpleITK, SciPy | PyPI packages | Pinned in `pyproject.toml` / `REPRODUCIBILITY.md` | BSD / MIT / Apache-2.0 | Dependencies only |
 
 ## 2. Checksums and verification of pretrained weights
 
-Downloaded via `python -m monai.bundle download --name ventricular_short_axis_3label --version 0.3.5 --bundle_dir ./artifacts/pretrained/`:
+Downloaded via `python -m monai.bundle download --name ventricular_short_axis_3label --version 0.3.5 --bundle_dir ./artifacts/pretrained/` and exported to Safetensors for Rust via `scripts/export_weights.py`:
 
-- `models/model.pt`: `6,533,160` bytes, SHA-256 `464CA796028831F6C9E2B1CDAEBE9AF002FC1D7F494F7A89A63F2079E38837A1`
-- `models/model.ts`: `6,631,889` bytes, SHA-256 `27D5532401FA6C1883872FA21635ADBB7615981E7F385D0C58DD75B355E340B3`
+- `models/model.pt`: `6,533,160` bytes, SHA-256 `464ca796028831f6c9e2b1cdaebe9af002fc1d7f494f7a89a63f2079e38837a1`
+- `models/model.ts`: `6,631,889` bytes, SHA-256 `27d5532401fa6c1883872fa21635adbb7615981e7f385d0c58dd75b355e340b3`
+- `models/model.safetensors` (local export from `model.pt`): `6,504,200` bytes, SHA-256 `98b2a0b1867a19882a8326e48c9480fc06f481b0e847543a23f8ca40c88a8ae4`
 
 ## 3. Training provenance and overlap / leakage analysis
 

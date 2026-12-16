@@ -9,8 +9,9 @@
 - **License:** MIT License
 - **Architecture:** 2D Residual U-Net (`monai.networks.nets.UNet`, `spatial_dims=2`, `in_channels=1`, `out_channels=4`, `channels=[16, 32, 64, 128, 256]`, `strides=[2, 2, 2, 2]`, `num_res_units=2`)
 - **Pinned checkpoint checksums:**
-  - `models/model.pt`: SHA-256 `464CA796028831F6C9E2B1CDAEBE9AF002FC1D7F494F7A89A63F2079E38837A1`
-  - `models/model.ts`: SHA-256 `27D5532401FA6C1883872FA21635ADBB7615981E7F385D0C58DD75B355E340B3`
+  - `models/model.pt`: SHA-256 `464ca796028831f6c9e2b1cdaebe9af002fc1d7f494f7a89a63f2079e38837a1`
+  - `models/model.ts`: SHA-256 `27d5532401fa6c1883872fa21635adbb7615981e7f385d0c58dd75b355e340b3`
+  - `models/model.safetensors` (local export for Rust inference via `scripts/export_weights.py`): SHA-256 `98b2a0b1867a19882a8326e48c9480fc06f481b0e847543a23f8ca40c88a8ae4`
 - **Primary citation:** Kerfoot E., Clough J., Oksuz I., Lee J., King A.P., Schnabel J.A. (2019). Left-Ventricle Quantification Using Residual U-Net. *STACOM 2018*, LNCS vol. 11395, Springer. `https://doi.org/10.1007/978-3-030-12029-0_40`
 
 ## Training data provenance and preprocessing

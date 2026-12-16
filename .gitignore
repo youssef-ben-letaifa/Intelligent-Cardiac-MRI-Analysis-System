@@ -19,8 +19,9 @@ data/
 *.nii.gz
 !examples/**/*.nii.gz
 
-# Research paper drafts & generated paper outputs (kept local, excluded from GitHub)
+# Research paper drafts & LaTeX engineering report (kept local, excluded from GitHub)
 paper/
+report_latex/
 
 # Model weights, artifacts, predictions, logs
 artifacts/

@@ -1,87 +1,146 @@
 # CardioQuant
 
-Native Rust (`cardioquant-rs`) cardiac MRI segmentation, 3D/4D physical quantification, and Measurement-Aware Quality Control (MA-QC) anchored on the MONAI `ventricular_short_axis_3label` v0.3.5 Residual U-Net. Everything builds and runs through [`run.sh`](run.sh).
+**Native Rust (`cardioquant-rs`) cardiac MRI segmentation, 3D/4D physical quantification, and Measurement-Aware Quality Control (MA-QC)** built around the pretrained MONAI `ventricular_short_axis_3label` v0.3.5 Residual U-Net. Everything compiles, tests, benchmarks, and launches through a single entrypoint: [`run.sh`](run.sh) (with [`run.cmd`](run.cmd) for Windows PowerShell/CMD).
 
-> **Research disclaimer.** CardioQuant is non-diagnostic research software. It is not a certified medical device and must not be used for clinical decision making.
+> **Research disclaimer.** CardioQuant is non-diagnostic research software. It is not a certified medical device and must not be used for clinical diagnosis or patient management.
 
-## What is new in CardioQuant-RS
+---
 
-- **Pure-Rust inference and NIfTI engine (`src/`).** Native NIfTI-1 `.nii` / `.nii.gz` parser and writer, adaptive 2D FOV normalization, parallel Residual U-Net inference (`safetensors` + `matrixmultiply` + `rayon`) with 100.00% voxel parity against PyTorch `SliceInferer`, physical Simpson's rule quantification, MA-QC scoring, PNG QA rendering, and an embedded `axum` Web UI (`web/index.html`).
-- **8-view full D4 dihedral TTA (`tta8`) + 3D topology cleanup (`--clean-topology`).** Evaluates all 8 dihedral symmetries (`identity`, flips, `90/180/270` rotations, transposes), removes disconnected 3D islands below 15% of structure volume while keeping the raw mask for honest MA-QC scoring, and triggers FOV normalization automatically (`--fov-normalize auto`) when matrix size exceeds `256` px or pixel spacing is `< 1.0` mm.
-- **Full-cycle 4D cine quantification (`report-4d` & Web UI).** Segments all cardiac frames in parallel (`patient101` 30-frame 4D volume), auto-detects ED and ES frames from the `V(t)` curve, and reports myocardial mass coefficient of variation (`LVM CV%`), peak ejection rate (`PER`), and peak filling rate (`PFR`).
-- **Single entrypoint (`./run.sh`).** Handles setup, building, testing, CLI inference/evaluation, and launching the Web UI.
+## System overview and architecture
 
-## Measured highlights on held-out ACDC test (n = 50 patients)
+CardioQuant audits and hardens zero-shot deployment of a 2D cardiac MRI segmentation bundle outside its training centre. Rather than wrapping `SliceInferer` thinly, CardioQuant provides a self-contained Rust runtime (`src/`), an embedded HTML5 Canvas Web UI (`src/server.rs`, `web/index.html`), and a reproducible Python research harness (`cardioquant/`, `scripts/`).
 
-All metrics below were measured on `ACDC database/testing/` (`patient101` through `patient150`), with MA-QC weights calibrated strictly on `ACDC database/training/` (`n = 100`):
+```mermaid
+flowchart LR
+    A["3D/4D NIfTI + Info.cfg"] --> B["Boundary I/O &amp; Label Remap<br/>ACDC 1&lt;-&gt;3 reconciliation"]
+    B --> C["Min-Max Scaling &amp; Adaptive FOV<br/>Auto if &gt;256px or &lt;1.0mm"]
+    C --> D["Pure-Rust Residual U-Net<br/>safetensors + SHA-256"]
+    D --> E["D4 Dihedral TTA (1/4/8 views)<br/>&amp; 3D Topology Cleanup"]
+    E --> F["3D/4D Simpson Quantification<br/>EDV, ESV, SV, EF, LVM, V(t)"]
+    E --> G["Measurement-Aware QC (MA-QC)<br/>Topology + Mass + TTA + Entropy"]
+    F --> G
+    F --> H["CLI, PNG QA, JSON/CSV &amp; Axum Web UI"]
+    G --> H
+```
 
-- **Rust vs PyTorch baseline parity.** Verified `100.0000%` voxel agreement on `synthetic_study` ED, `patient001` ED, and `patient057` ED.
-- **Pipeline progression on ACDC `test` (`n = 50`):**
-  - Baseline 1-view (`SliceInferer`): LV EF MAE `7.08%`, LoA `[-18.7, +5.5]%`, mean Dice `0.880`.
-  - `tta4` (`fov=off`): LV EF MAE `6.69%`, LoA `[-17.2, +4.9]%`, mean Dice `0.888`, `calibrated_ma_qc` AUROC `0.798` (`rule_ma_qc` `0.780`, confidence `0.778`), runtime `76.8s` on Ryzen 9 270 CPU.
-  - `tta4` + `fov=auto` + `--clean-topology`: LV EF MAE `6.42%`, LoA `[-16.6, +4.8]%`, mean Dice `0.889`, HD95 `6.34 mm`, `calibrated_ma_qc` AUROC `0.842`, runtime `77.9s`.
-  - `tta8` + `fov=auto` + `--clean-topology`: mean Dice `0.890`, HD95 `6.29 mm`, LV EF MAE `6.65%`, zero-shot `rule_ma_qc` AUROC `0.884` (`calibrated_ma_qc` `0.813`, confidence `0.788`), runtime `114.9s`.
-- **Selective 2D FOV normalization.** Across all 6 oversized ACDC studies (`>256` px), reversible resampling to `1.5` mm/px raises mean Dice from `0.853` to `0.904` (`patient057` at `428x512`, `0.703` mm/px rises `0.573 -> 0.884`).
-- **4D full-cycle cine (`patient101`, 30 frames).** Auto-detected `ED = F2`, `ES = F13`, `LV EF = 25.7%`, and cross-cycle myocardial mass stability `LVM CV = 1.69%`.
+### Key capabilities
 
-## Quick start via `./run.sh`
+1. **Exact PyTorch-to-Rust inference parity.** Pure-Rust `im2col` + `matrixmultiply::sgemm` 2D Residual U-Net with `InstanceNorm2d`, `PReLU`, `ConvTranspose2d`, and symmetric-padded sliding-window `SliceInferer` (`roi=256x256, step=192`) achieves `100.0000%` baseline voxel agreement with MONAI/PyTorch across synthetic, standard, and oversized volumes.
+2. **Dataset-boundary label reconciliation.** Reconciles ACDC ground truth (`1=RV, 2=MYO, 3=LV`) to canonical MONAI labels (`1=LV, 2=MYO, 3=RV`) at load time while preserving native NIfTI `affine`, `('L', 'P', 'S')` orientation, and anisotropic voxel spacing (`dx, dy, dz`).
+3. **Adaptive reversible 2D FOV normalization (`--fov-normalize auto`).** High-resolution oversized scans (`>256` px or `<1.0` mm/px) are automatically resampled in-plane to `1.5` mm/px without altering slice thickness `dz`, and continuous softmax probabilities are inverted back to native space prior to `argmax`.
+4. **4-view and 8-view full D4 dihedral TTA (`tta4`, `tta8`) + 3D topology cleanup.** Averages softmax maps across dihedral symmetries matching the bundle's training augmentations, extracts voxelwise normalized Shannon entropy and per-structure TTA Dice disagreement, and removes 3D disconnected islands below `15%` of structure volume while retaining raw masks for honest MA-QC scoring.
+5. **Measurement-Aware Quality Control (MA-QC).** Combines 3D/2D topological checks (slice dropout gaps, fragmentation, mid-slice LV-myocardium rim containment), cross-phase ED-ES myocardial mass conservation (`|LVM_ED - LVM_ES| / mean(LVM)`), physiological EF bounds, and TTA/entropy uncertainty into interpretable `PASS / REVIEW / REJECT` flags and calibrated risk scores (`configs/ma_qc_weights.json`, fitted strictly on ACDC `dev`).
+6. **Full-cycle 4D cine quantification (`report-4d` & Web UI).** Parallelizes segmentation across all frames of `*_4d.nii.gz`, auto-detects ED and ES frames from `V(t)`, and reports myocardial mass stability (`LVM CV%`), peak ejection rate (`PER`), and peak filling rate (`PFR`).
 
-Prerequisites: Rust toolchain (`rustc` + `cargo`), Git Bash (on Windows) or `/bin/bash` (on Linux/macOS), and Python 3.10+ once for downloading/exporting the MONAI weights.
+---
+
+## Visual showcase & measured benchmark results
+
+All quantitative evaluations below were measured on the locked held-out ACDC `testing` cohort (`n = 50` patients, `patient101`–`patient150`) with MA-QC calibrated strictly on ACDC `training` (`n = 100`, `patient001`–`patient100`).
+
+### 1. Synthetic phantom end-to-end QA output
+
+Generated by `./run.sh report` on the included redistributable phantom ([examples/synthetic_study/](examples/synthetic_study/)): `LV EF = 52.5%`, `EDV = 98.5 mL`, `ESV = 46.8 mL`.
+
+![Synthetic phantom ED/ES mask and entropy QA overlay](docs/images/synthetic_qa_overlay.png)
+
+### 2. Pipeline progression on held-out ACDC test (`n = 50`)
+
+| Pipeline variant | Mean 3D Dice | Mean HD95 (mm) | LV EF MAE (%) | LV EF 95% LoA (%) | MA-QC Calibrated AUROC | MA-QC Rule AUROC | Confidence AUROC | CPU Runtime (`n=50`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Python Baseline (1-view) | `0.8797` | — | `7.08` | `[-18.7, +5.5]` | — | — | — | — |
+| Rust `tta4` (`fov=off`) | `0.8881` | `6.47` | `6.69` | `[-17.2, +4.9]` | `0.798` | `0.780` | `0.778` | `76.8s` |
+| Rust `tta4` (`fov=auto` + `topo`) | `0.8891` | `6.34` | **`6.42`** | **`[-16.6, +4.8]`** | **`0.842`** | `0.811` | `0.817` | `77.9s` |
+| Rust `tta8` (`fov=auto` + `topo`) | **`0.8902`** | **`6.29`** | `6.65` | `[-17.0, +4.6]` | `0.813` | **`0.884`** | `0.788` | `114.9s` |
+
+![Pipeline progression across baseline, TTA4, AutoFOV+Topo, and TTA8](docs/images/pipeline_progression.png)
+
+### 3. Pathology subgroups and oversized FOV ablation (`>256` px)
+
+Across all `6` oversized ACDC studies (`>256` px; `5` in `dev`, `1` in `test`), reversible 2D FOV normalization raises mean Dice from `0.853` to `0.904` (`patient057` at `428x512`, `0.703` mm/px improves from `0.573` to `0.884`, `+0.312` Dice), whereas applying global resampling across normal-FOV studies slightly hurts accuracy (`0.880 -> 0.878`), justifying `--fov-normalize auto`.
+
+![Pathology subgroup Dice and oversized FOV ablation](docs/images/subgroup_and_fov.png)
+
+### 4. Clinical LV EF Bland-Altman agreement and selective risk-coverage
+
+Under `tta4 + fov=auto + topo`, MA-QC flags high-error cases driven by end-systolic LV over-segmentation and RV truncation. On the Python/Rust `tta4` `PASS` subset (`n = 9/50`), LV EF MAE drops from `6.69%` to `3.21%` and Bland-Altman 95% LoA narrows from `[-17.2, +4.9]%` to `[-11.3, +5.4]%`.
+
+![Bland-Altman LV EF agreement colored by MA-QC status](docs/images/bland_altman_maqc.png)
+
+![Selective risk-coverage curve comparing MA-QC and softmax confidence](docs/images/risk_coverage_comparison.png)
+
+### 5. Full-cycle 4D cine quantification (`patient101`, 30 frames)
+
+Running `./run.sh report-4d` on a 30-frame 4D cine stack segments all frames in parallel, detects `ED = Frame 2` and `ES = Frame 13`, computes `LV EF = 25.7%`, and demonstrates cross-cycle myocardial mass conservation (`Mean LVM = 131.5 g`, `CV = 1.69%`).
+
+![4D full-cycle LV/RV volume and myocardial mass conservation curves](docs/images/cine4d_patient101_curve.png)
+
+---
+
+## Quick start via `run.sh` / `run.cmd`
+
+Prerequisites: Rust toolchain (`rustc` + `cargo`), Git Bash (on Windows) or `/bin/bash` (on Linux/macOS), and Python 3.10+ once to download and export the MONAI bundle weights.
 
 - **Linux / macOS / Git Bash:** run `./run.sh <command>` directly.
-- **Windows PowerShell or Command Prompt:** Windows cannot execute `.sh` files directly without Git Bash (and `C:\Windows\System32\bash.exe` fails if WSL has no installed distro). Use Git Bash or the included `.\run.cmd <command>` launcher:
-  ```powershell
-  .\run.cmd setup
-  .\run.cmd ui
-  ```
+- **Windows PowerShell or Command Prompt:** Windows cannot execute `.sh` scripts natively (and `C:\Windows\System32\bash.exe` fails if WSL has no installed distro). Use `.\run.cmd <command>`, which forwards directly to Git Bash:
 
-1. Download the pinned MONAI bundle (`SHA-256` verified), export `model.safetensors`, and compile the Rust release binary:
-
-```bash
-./run.sh setup
+```powershell
+.\run.cmd setup      # Download & SHA-256 verify MONAI bundle, export safetensors, build release
+.\run.cmd ui         # Launch native Rust Web UI at http://127.0.0.1:8080
 ```
 
-2. Run the native Rust Web UI (3D ED/ES pairs, 4D cine `V(t)` playback, slice/contrast/opacity sliders, MA-QC table, NIfTI + JSON export):
+### Common workflows
 
 ```bash
-./run.sh ui
-```
-
-Open `http://127.0.0.1:8080` in your browser.
-
-3. Run CLI workflows through `./run.sh`:
-
-```bash
-./run.sh report                                                  # ED/ES synthetic phantom report + PNG + NIfTI
+./run.sh setup                                                    # One-time weight setup + release build
+./run.sh ui [port]                                                # Interactive 3D/4D Web UI (default 8080)
+./run.sh report                                                   # ED/ES synthetic phantom report + PNG + NIfTI
 ./run.sh report-4d "ACDC database/testing/patient101/patient101_4d.nii.gz" patient101
 ./run.sh evaluate --split test --mode tta8 --fov-normalize auto --clean-topology
-./run.sh test                                                    # clippy (-D warnings), cargo test, pytest
+./run.sh infer --image <in.nii.gz> --output-mask <mask.nii.gz> --mode tta8 --fov-normalize auto
+./run.sh quantify --ed-mask <ed.nii.gz> --es-mask <es.nii.gz>
+./run.sh test                                                     # cargo clippy (-D warnings), cargo test, pytest
 ```
+
+### Using the interactive Web UI
+
+1. Run `./run.sh ui` (or `.\run.cmd ui` in PowerShell) and open `http://127.0.0.1:8080`.
+2. Choose **ED / ES 3D Study Pair** or **Full 4D Cine Volume (`V(t)` curve)**.
+3. Select a local preset (`Synthetic Phantom` or any discovered ACDC test study) or upload `.nii` / `.nii.gz` files.
+4. Pick `tta4`, `tta8`, or `baseline`, leave **FOV Normalization** on `auto`, and click **Run Rust Analysis** to inspect slice/frame playback, entropy maps, `V(t)` curves, MA-QC checks, and download JSON/NIfTI outputs.
+
+---
 
 ## Upstream attribution vs original contribution
 
-- **Upstream baseline.** Network architecture and weights come unchanged from MONAI Model Zoo `ventricular_short_axis_3label` (`v0.3.5`, MIT License, Eric Kerfoot, King's College London, trained on `9,095` unreleased KCL short-axis slices).
-- **Original contribution.** Native Rust inference/NIfTI runtime, dataset-boundary label reconciliation (`ACDC 1=RV, 3=LV` to canonical `1=LV, 3=RV`), adaptive reversible 2D FOV normalization, 4-view and 8-view dihedral TTA uncertainty, 3D connected-component topology cleanup, full-cycle 4D cine quantification, **Measurement-Aware Quality Control (MA-QC)**, patient-level evaluation, and the embedded `axum` Web UI.
+- **Upstream baseline.** Segmentation network topology and pretrained weights come unchanged from MONAI Model Zoo `ventricular_short_axis_3label` (`v0.3.5`, MIT License, Eric Kerfoot, King's College London, trained on `9,095` unreleased KCL short-axis slices).
+- **Original contribution.** Native Rust inference/NIfTI engine, dataset-boundary label reconciliation (`ACDC 1 <-> 3`), adaptive reversible 2D FOV normalization, 4-view and 8-view dihedral TTA uncertainty, 3D connected-component topology cleanup, full-cycle 4D cine quantification, **Measurement-Aware Quality Control (MA-QC)**, patient-level evaluation, and the embedded `axum` Web UI.
 
 ## Repository layout
 
 ```text
 cardioquant/
-  Cargo.toml              # Native Rust crate (cardioquant-rs)
-  run.sh                  # Unified setup, build, test, CLI, and Web UI runner
-  src/                    # Rust engine: unet, nifti, acdc, preprocess, inference, quantification, quality_control, evaluation, viz, server, cli
-  web/index.html          # Embedded interactive 3D/4D Web UI
-  cardioquant/            # Reference Python package and experiment scripts
-  configs/                # Versioned configs and dev-calibrated MA-QC weights
-  scripts/                # MONAI download, safetensors export, manifest, experiments
-  tests/                  # Rust integration tests + Python unit/smoke tests
-  examples/               # Redistributable synthetic NIfTI phantom study
-  docs/                   # Architecture, discovery, provenance, CLI, troubleshooting
-  MODEL_CARD.md           # Upstream model provenance, SHA-256, and limitations
-  DATA_CARD.md            # ACDC and M&Ms split/license governance
-  REPRODUCIBILITY.md      # Exact environment and regeneration instructions
-  THIRD_PARTY_NOTICES.md  # Software, weight, and dataset attributions
-  CITATION.cff            # Citation metadata
+  Cargo.toml                 # Native Rust crate (cardioquant-rs)
+  run.sh / run.cmd           # Unified setup, build, test, CLI, and Web UI runner
+  src/                       # Rust engine: unet, nifti, acdc, preprocess, inference, quantification, quality_control, evaluation, viz, server, main
+  web/index.html             # Embedded interactive 3D/4D HTML5 Canvas Web UI
+  cardioquant/               # Reference Python package and experiment runner
+  configs/                   # Versioned experiment configs and dev-calibrated MA-QC weights
+  scripts/                   # MONAI download, safetensors export, manifest, figure generators
+  tests/                     # Rust integration tests (tests/rust_integration.rs) + Python tests
+  examples/synthetic_study/  # Legally redistributable synthetic NIfTI phantom study
+  docs/                      # Architecture, discovery, provenance, CLI, troubleshooting, and README images
+  MODEL_CARD.md              # Upstream model provenance, SHA-256, and limitations
+  DATA_CARD.md               # ACDC and M&Ms split/license governance
+  REPRODUCIBILITY.md         # Exact environment and regeneration instructions
+  THIRD_PARTY_NOTICES.md     # Software, weight, and dataset attributions
+  CITATION.cff               # Citation metadata
 ```
 
-Note: `ACDC database/`, `artifacts/`, `outputs/`, `paper/`, and `target/` are excluded from Git by `.gitignore`.
+Excluded from Git via `.gitignore`: `ACDC database/`, `artifacts/`, `outputs/`, `paper/`, `report_latex/`, `target/`, `.venv/`.
+
+## Limitations and documentation
+
+- **Dataset scope.** Primary validation uses ACDC (`150` patients, single centre, Siemens scanners). M&Ms multi-vendor validation remains `not yet run` locally pending Universitat de Barcelona DTA approval (`DATA_CARD.md`).
+- **2D slice-wise backbone.** End-systolic RV and hypertrophic myocardium exhibit domain-shift error; CardioQuant quantifies and flags failures rather than retraining the backbone.
+- **Further reading.** [Architecture](docs/ARCHITECTURE.md), [Methods & CLI](docs/METHODS_AND_CLI.md), [Project Discovery](docs/PROJECT_DISCOVERY.md), [Provenance & License Audit](docs/PROVENANCE_AND_LICENSE_AUDIT.md), [Troubleshooting](docs/TROUBLESHOOTING.md), [Model Card](MODEL_CARD.md), [Data Card](DATA_CARD.md), [Reproducibility](REPRODUCIBILITY.md).
