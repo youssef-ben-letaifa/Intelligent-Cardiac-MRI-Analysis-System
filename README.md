@@ -26,7 +26,14 @@ All metrics below were measured on `ACDC database/testing/` (`patient101` throug
 
 ## Quick start via `./run.sh`
 
-Prerequisites: Rust toolchain (`rustc` + `cargo`), Bash (Git Bash on Windows or `/bin/bash` on Linux/macOS), and Python 3.10+ once for downloading/exporting the MONAI weights.
+Prerequisites: Rust toolchain (`rustc` + `cargo`), Git Bash (on Windows) or `/bin/bash` (on Linux/macOS), and Python 3.10+ once for downloading/exporting the MONAI weights.
+
+- **Linux / macOS / Git Bash:** run `./run.sh <command>` directly.
+- **Windows PowerShell or Command Prompt:** Windows cannot execute `.sh` files directly without Git Bash (and `C:\Windows\System32\bash.exe` fails if WSL has no installed distro). Use Git Bash or the included `.\run.cmd <command>` launcher:
+  ```powershell
+  .\run.cmd setup
+  .\run.cmd ui
+  ```
 
 1. Download the pinned MONAI bundle (`SHA-256` verified), export `model.safetensors`, and compile the Rust release binary:
 
