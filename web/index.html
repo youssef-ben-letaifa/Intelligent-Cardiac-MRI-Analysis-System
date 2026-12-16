@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CardioQuant-RS — Cardiac MRI Quantification &amp; MA-QC</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --pass: #22c55e;
+      --review: #f59e0b;
+      --reject: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #0f172a;
+    }
+    header h1 { margin: 0; font-size: 1.15rem; font-weight: 600; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: var(--muted);
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 330px 1fr;
+      min-height: calc(100vh - 57px);
+    }
+    aside {
+      border-right: 1px solid var(--border);
+      padding: 18px;
+      background: var(--panel);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    main { padding: 20px 24px; display: flex; flex-direction: column; gap: 18px; }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    select, input[type="text"], input[type="file"], button {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 0.85rem;
+    }
+    button.primary {
+      background: #0284c7;
+      border-color: #0284c7;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary:hover { background: #0369a1; }
+    button.secondary { cursor: pointer; background: #1e293b; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .row-check { display: flex; align-items: center; gap: 8px; font-size: 0.84rem; }
+    .row-check input { width: auto; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .kpi-label { font-size: 0.75rem; color: var(--muted); }
+    .kpi-val { font-size: 1.45rem; font-weight: 700; margin-top: 4px; }
+    .status-PASS { color: var(--pass); }
+    .status-REVIEW { color: var(--review); }
+    .status-REJECT { color: var(--reject); }
+    .viewer-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    canvas {
+      width: 100%;
+      max-width: 380px;
+      aspect-ratio: 1;
+      image-rendering: pixelated;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #000;
+      display: block;
+      margin: 0 auto;
+    }
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+    }
+    .controls-bar > div { flex: 1; min-width: 160px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+    }
+    .pill-info { background: rgba(34,197,94,0.16); color: var(--pass); }
+    .pill-warn { background: rgba(245,158,11,0.18); color: var(--review); }
+    .pill-fail { background: rgba(239,68,68,0.18); color: var(--reject); }
+    .actions-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .actions-row button { width: auto; padding: 8px 14px; }
+    .legend { font-size: 0.78rem; color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+    #statusMsg { font-size: 0.82rem; color: var(--accent); min-height: 1.2em; }
+    @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>CardioQuant-RS</h1>
+    </div>
+    <div class="badge">Research-use only &middot; Not a certified medical device &middot; Native Rust Engine</div>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div>
+        <label>Analysis Workflow</label>
+        <select id="workflowMode">
+          <option value="pair">ED / ES 3D Study Pair</option>
+          <option value="cine4d">Full 4D Cine Volume (V(t) curve)</option>
+        </select>
+      </div>
+
+      <div>
+        <label>Local Preset Study</label>
+        <select id="presetSelect"><option value="">Loading presets...</option></select>
+      </div>
+
+      <div id="pairUploads">
+        <label>Or upload ED NIfTI (.nii / .nii.gz)</label>
+        <input type="file" id="edFile" accept=".nii,.gz" />
+        <label style="margin-top:8px;">Or upload ES NIfTI (.nii / .nii.gz)</label>
+        <input type="file" id="esFile" accept=".nii,.gz" />
+      </div>
+
+      <div id="cineUploads" style="display:none;">
+        <label>Or upload 4D Cine NIfTI (.nii / .nii.gz)</label>
+        <input type="file" id="cineFile" accept=".nii,.gz" />
+      </div>
+
+      <div>
+        <label>Inference &amp; Uncertainty Mode</label>
+        <select id="ttaMode">
+          <option value="tta4" selected>tta4 (4-view dihedral TTA)</option>
+          <option value="tta8">tta8 (full 8-view D4 symmetry TTA)</option>
+          <option value="baseline">baseline (1-view SliceInferer)</option>
+        </select>
+      </div>
+
+      <div>
+        <label>2D In-Plane FOV Normalization</label>
+        <select id="fovMode">
+          <option value="auto" selected>auto (trigger if &gt;256px or &lt;1.0mm)</option>
+          <option value="off">off (raw spacing)</option>
+          <option value="force">force (always resample to 1.5mm)</option>
+        </select>
+      </div>
+
+      <label class="row-check">
+        <input type="checkbox" id="cleanTopo" checked />
+        Clean disconnected 3D islands (&lt;15%)
+      </label>
+
+      <button class="primary" id="runBtn">Run Rust Analysis</button>
+      <div id="statusMsg">Ready.</div>
+    </aside>
+
+    <main>
+      <div class="kpis" id="kpiStrip">
+        <div class="card"><div class="kpi-label">LV Ejection Fraction</div><div class="kpi-val" id="kpiEf">--</div></div>
+        <div class="card"><div class="kpi-label">LV EDV / ESV (mL)</div><div class="kpi-val" id="kpiVol">--</div></div>
+        <div class="card"><div class="kpi-label">LV Mass ED / ES (g)</div><div class="kpi-val" id="kpiMass">--</div></div>
+        <div class="card"><div class="kpi-label">RV EF (%)</div><div class="kpi-val" id="kpiRv">--</div></div>
+        <div class="card"><div class="kpi-label">MA-QC Status &amp; Risk</div><div class="kpi-val" id="kpiQc">--</div></div>
+        <div class="card"><div class="kpi-label">Rust Inference Time</div><div class="kpi-val" id="kpiTime">--</div></div>
+      </div>
+
+      <div class="card controls-bar">
+        <div>
+          <label>Short-Axis Slice: <span id="sliceLabel">0</span></label>
+          <input type="range" id="sliceSlider" min="0" max="0" value="0" />
+        </div>
+        <div id="frameControl" style="display:none;">
+          <label>Cine Frame: <span id="frameLabel">1</span></label>
+          <div style="display:flex;gap:8px;">
+            <input type="range" id="frameSlider" min="0" max="0" value="0" />
+            <button class="secondary" id="playBtn" style="width:76px;">Play</button>
+          </div>
+        </div>
+        <div>
+          <label>Mask Opacity: <span id="opacityLabel">55%</span></label>
+          <input type="range" id="opacitySlider" min="0" max="100" value="55" />
+        </div>
+        <div>
+          <label>MRI Contrast Gain: <span id="gainLabel">1.0x</span></label>
+          <input type="range" id="gainSlider" min="50" max="250" value="100" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <strong id="viewerHeading">Short-Axis Slice Inspection</strong>
+          <div class="legend">
+            <span><i class="dot" style="background:#ef4444;"></i>LV Pool (1)</span>
+            <span><i class="dot" style="background:#22c55e;"></i>Myocardium (2)</span>
+            <span><i class="dot" style="background:#3b82f6;"></i>RV Pool (3)</span>
+          </div>
+        </div>
+        <div class="viewer-grid">
+          <div>
+            <div style="text-align:center;font-size:0.8rem;color:var(--muted);margin-bottom:6px;" id="leftTitle">ED Mask Overlay</div>
+            <canvas id="canvasLeft" width="256" height="256"></canvas>
+          </div>
+          <div>
+            <div style="text-align:center;font-size:0.8rem;color:var(--muted);margin-bottom:6px;" id="rightTitle">ES Mask Overlay</div>
+            <canvas id="canvasRight" width="256" height="256"></canvas>
+          </div>
+          <div>
+            <div style="text-align:center;font-size:0.8rem;color:var(--muted);margin-bottom:6px;" id="entTitle">Uncertainty Entropy Map</div>
+            <canvas id="canvasEnt" width="256" height="256"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="cineCurveCard" style="display:none;">
+        <strong>4D Full-Cycle Ventricular Volume Curves V(t)</strong>
+        <div id="cineStats" style="font-size:0.83rem;color:var(--muted);margin:6px 0 10px 0;"></div>
+        <svg id="cineSvg" viewBox="0 0 760 220" style="width:100%;height:220px;background:#0b1120;border-radius:8px;border:1px solid var(--border);"></svg>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <strong>Measurement-Aware Quality Control (MA-QC) Checks</strong>
+          <div class="actions-row" id="downloadRow" style="display:none;">
+            <button class="secondary" id="dlJsonBtn">Download JSON Report</button>
+            <button class="secondary" id="dlEdBtn">Download ED Mask (.nii.gz)</button>
+            <button class="secondary" id="dlEsBtn">Download ES Mask (.nii.gz)</button>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Check</th><th>Severity</th><th>Value</th><th>Threshold</th><th>Detail</th></tr></thead>
+          <tbody id="qcTable"><tr><td colspan="5" style="color:var(--muted);">Run an analysis to inspect MA-QC diagnostics.</td></tr></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+<script>
+const state = { presets: [], result: null, cineTimer: null };
+
+const qs = (id) => document.getElementById(id);
+
+async function loadPresets() {
+  const res = await fetch('/api/presets');
+  state.presets = await res.json();
+  const sel = qs('presetSelect');
+  sel.innerHTML = '';
+  state.presets.forEach((p, i) => {
+    const opt = document.createElement('option');
+    opt.value = p.id;
+    opt.textContent = p.label;
+    if (i === 0) opt.selected = true;
+    sel.appendChild(opt);
+  });
+}
+
+qs('workflowMode').addEventListener('change', (e) => {
+  const is4d = e.target.value === 'cine4d';
+  qs('pairUploads').style.display = is4d ? 'none' : 'block';
+  qs('cineUploads').style.display = is4d ? 'block' : 'none';
+});
+
+function magma(t) {
+  const x = Math.max(0, Math.min(1, t));
+  if (x < 0.33) { const u = x / 0.33; return [u * 120, u * 28, 20 + u * 110]; }
+  if (x < 0.66) { const u = (x - 0.33) / 0.33; return [120 + u * 120, 28 + u * 80, 130 - u * 40]; }
+  const u = (x - 0.66) / 0.34;
+  return [240 + u * 15, 108 + u * 140, 90 + u * 100];
+}
+
+function drawSlice(canvas, imgSlice, ovSlice, h, w, mode) {
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const idata = ctx.createImageData(w, h);
+  const alpha = parseInt(qs('opacitySlider').value, 10) / 100.0;
+  const gain = parseInt(qs('gainSlider').value, 10) / 100.0;
+  const colors = { 1: [239, 68, 68], 2: [34, 197, 94], 3: [59, 130, 246] };
+
+  for (let i = 0; i < h; i++) {
+    for (let j = 0; j < w; j++) {
+      const srcIdx = j * h + i; // NIfTI Fortran slice index
+      const dstIdx = (i * w + j) * 4;
+      const g = Math.max(0, Math.min(255, imgSlice[srcIdx] * gain));
+      let r = g, gg = g, b = g;
+      if (mode === 'mask') {
+        const lbl = ovSlice[srcIdx];
+        if (colors[lbl]) {
+          const c = colors[lbl];
+          r = g * (1 - alpha) + c[0] * alpha;
+          gg = g * (1 - alpha) + c[1] * alpha;
+          b = g * (1 - alpha) + c[2] * alpha;
+        }
+      } else if (mode === 'entropy') {
+        const e = Math.min(1.0, ovSlice[srcIdx] / 178.0);
+        const c = magma(e);
+        const ea = Math.min(0.85, e * (0.4 + alpha));
+        r = g * (1 - ea) + c[0] * ea;
+        gg = g * (1 - ea) + c[1] * ea;
+        b = g * (1 - ea) + c[2] * ea;
+      }
+      idata.data[dstIdx] = r;
+      idata.data[dstIdx + 1] = gg;
+      idata.data[dstIdx + 2] = b;
+      idata.data[dstIdx + 3] = 255;
+    }
+  }
+  ctx.putImageData(idata, 0, 0);
+}
+
+function renderViewer() {
+  const res = state.result;
+  if (!res) return;
+  const z = parseInt(qs('sliceSlider').value, 10);
+  qs('sliceLabel').textContent = `${z} / ${res.shape[2] - 1}`;
+  qs('opacityLabel').textContent = `${qs('opacitySlider').value}%`;
+  qs('gainLabel').textContent = `${(parseInt(qs('gainSlider').value, 10) / 100).toFixed(1)}x`;
+  const [h, w] = res.shape;
+  const slLen = h * w;
+
+  if (res.kind === 'pair') {
+    qs('leftTitle').textContent = `ED Mask (slice ${z})`;
+    qs('rightTitle').textContent = `ES Mask (slice ${z})`;
+    qs('entTitle').textContent = `ES Entropy Heatmap (slice ${z})`;
+    drawSlice(qs('canvasLeft'), res.ed_img.slice(z * slLen, (z + 1) * slLen), res.ed_mask.slice(z * slLen, (z + 1) * slLen), h, w, 'mask');
+    drawSlice(qs('canvasRight'), res.es_img.slice(z * slLen, (z + 1) * slLen), res.es_mask.slice(z * slLen, (z + 1) * slLen), h, w, 'mask');
+    drawSlice(qs('canvasEnt'), res.es_img.slice(z * slLen, (z + 1) * slLen), res.es_ent.slice(z * slLen, (z + 1) * slLen), h, w, 'entropy');
+  } else {
+    const f = parseInt(qs('frameSlider').value, 10);
+    qs('frameLabel').textContent = `${f + 1} / ${res.frames.length}`;
+    const fr = res.frames[f];
+    qs('leftTitle').textContent = `Frame ${f + 1} MRI`;
+    qs('rightTitle').textContent = `Frame ${f + 1} Segmentation`;
+    qs('entTitle').textContent = `Frame ${f + 1} Entropy`;
+    drawSlice(qs('canvasLeft'), fr.img.slice(z * slLen, (z + 1) * slLen), fr.mask.slice(z * slLen, (z + 1) * slLen), h, w, 'raw');
+    drawSlice(qs('canvasRight'), fr.img.slice(z * slLen, (z + 1) * slLen), fr.mask.slice(z * slLen, (z + 1) * slLen), h, w, 'mask');
+    drawSlice(qs('canvasEnt'), fr.img.slice(z * slLen, (z + 1) * slLen), fr.ent.slice(z * slLen, (z + 1) * slLen), h, w, 'entropy');
+  }
+}
+
+function renderCineSvg(c4) {
+  const svg = qs('cineSvg');
+  const lv = c4.lv_volumes_ml;
+  const rv = c4.rv_volumes_ml;
+  const myo = c4.myo_masses_g;
+  const maxVal = Math.max(...lv, ...rv, ...myo, 10) * 1.1;
+  const padL = 44, padR = 16, padT = 18, padB = 26;
+  const W = 760 - padL - padR, H = 220 - padT - padB;
+  const n = lv.length;
+  const pts = (arr) => arr.map((v, i) => {
+    const x = padL + (n > 1 ? (i / (n - 1)) * W : W / 2);
+    const y = padT + H - (v / maxVal) * H;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+
+  svg.innerHTML = `
+    <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + H}" stroke="#334155"/>
+    <line x1="${padL}" y1="${padT + H}" x2="${padL + W}" y2="${padT + H}" stroke="#334155"/>
+    <polyline fill="none" stroke="#ef4444" stroke-width="2.5" points="${pts(lv)}"/>
+    <polyline fill="none" stroke="#3b82f6" stroke-width="2.2" points="${pts(rv)}"/>
+    <polyline fill="none" stroke="#22c55e" stroke-width="2" stroke-dasharray="5,4" points="${pts(myo)}"/>
+    <text x="${padL + 8}" y="14" fill="#ef4444" font-size="11">LV Vol (mL)</text>
+    <text x="${padL + 95}" y="14" fill="#3b82f6" font-size="11">RV Vol (mL)</text>
+    <text x="${padL + 185}" y="14" fill="#22c55e" font-size="11">LVM (g, CV=${c4.myo_mass_cv_pct.toFixed(1)}%)</text>
+  `;
+}
+
+['sliceSlider', 'frameSlider', 'opacitySlider', 'gainSlider'].forEach((id) => {
+  qs(id).addEventListener('input', renderViewer);
+});
+
+qs('playBtn').addEventListener('click', () => {
+  if (state.cineTimer) {
+    clearInterval(state.cineTimer);
+    state.cineTimer = null;
+    qs('playBtn').textContent = 'Play';
+    return;
+  }
+  qs('playBtn').textContent = 'Pause';
+  state.cineTimer = setInterval(() => {
+    if (!state.result || state.result.kind !== 'cine4d') return;
+    const sl = qs('frameSlider');
+    sl.value = (parseInt(sl.value, 10) + 1) % state.result.frames.length;
+    renderViewer();
+  }, 140);
+});
+
+qs('runBtn').addEventListener('click', async () => {
+  if (state.cineTimer) { clearInterval(state.cineTimer); state.cineTimer = null; qs('playBtn').textContent = 'Play'; }
+  const btn = qs('runBtn');
+  btn.disabled = true;
+  qs('statusMsg').textContent = 'Running native Rust inference & MA-QC...';
+  try {
+    const wf = qs('workflowMode').value;
+    const fd = new FormData();
+    fd.append('preset_id', qs('presetSelect').value);
+    fd.append('mode', qs('ttaMode').value);
+    fd.append('fov_mode', qs('fovMode').value);
+    fd.append('clean_topology', qs('cleanTopo').checked ? 'true' : 'false');
+
+    if (wf === 'pair') {
+      if (qs('edFile').files[0]) fd.append('ed_file', qs('edFile').files[0]);
+      if (qs('esFile').files[0]) fd.append('es_file', qs('esFile').files[0]);
+    } else {
+      if (qs('cineFile').files[0]) fd.append('cine_file', qs('cineFile').files[0]);
+    }
+
+    const endpoint = wf === 'pair' ? '/api/analyze' : '/api/analyze4d';
+    const resp = await fetch(endpoint, { method: 'POST', body: fd });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || 'Analysis failed');
+
+    state.result = data;
+    qs('sliceSlider').max = data.shape[2] - 1;
+    qs('sliceSlider').value = Math.floor(data.shape[2] / 2);
+
+    if (data.kind === 'pair') {
+      qs('frameControl').style.display = 'none';
+      qs('cineCurveCard').style.display = 'none';
+      qs('downloadRow').style.display = 'flex';
+      const q = data.quantification;
+      const qc = data.quality_control;
+      qs('kpiEf').textContent = `${q.lv_ef_pct.toFixed(1)}%`;
+      qs('kpiVol').textContent = `${q.ed.lv_volume_ml.toFixed(1)} / ${q.es.lv_volume_ml.toFixed(1)}`;
+      qs('kpiMass').textContent = `${q.ed.myo_mass_g.toFixed(1)} / ${q.es.myo_mass_g.toFixed(1)}`;
+      qs('kpiRv').textContent = `${q.rv_ef_pct.toFixed(1)}%`;
+      qs('kpiQc').innerHTML = `<span class="status-${qc.status}">${qc.status}</span> (${qc.ma_qc_risk_score.toFixed(3)})`;
+      qs('kpiTime').textContent = `${data.runtime_sec.toFixed(2)}s`;
+
+      qs('qcTable').innerHTML = qc.checks.map((c) => `
+        <tr>
+          <td>${c.name}</td>
+          <td><span class="pill pill-${c.severity}">${c.severity.toUpperCase()}</span></td>
+          <td>${c.value.toFixed(3)}</td>
+          <td>${c.threshold}</td>
+          <td>${c.detail}</td>
+        </tr>
+      `).join('');
+
+      qs('dlJsonBtn').onclick = () => {
+        const blob = new Blob([JSON.stringify({ quantification: q, quality_control: qc }, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${q.patient_id}_report.json`;
+        a.click();
+      };
+      qs('dlEdBtn').onclick = () => window.location.href = `/api/download/${data.study_token}/ed`;
+      qs('dlEsBtn').onclick = () => window.location.href = `/api/download/${data.study_token}/es`;
+    } else {
+      qs('frameControl').style.display = 'block';
+      qs('cineCurveCard').style.display = 'block';
+      qs('downloadRow').style.display = 'none';
+      qs('frameSlider').max = data.frames.length - 1;
+      qs('frameSlider').value = 0;
+      const c4 = data.cine_4d;
+      qs('kpiEf').textContent = `${c4.lv_ef_pct.toFixed(1)}%`;
+      qs('kpiVol').textContent = `${c4.lv_edv_ml.toFixed(1)} / ${c4.lv_esv_ml.toFixed(1)}`;
+      qs('kpiMass').textContent = `${c4.myo_mass_mean_g.toFixed(1)}g`;
+      qs('kpiRv').textContent = `${c4.rv_ef_pct.toFixed(1)}%`;
+      qs('kpiQc').textContent = `LVM CV ${c4.myo_mass_cv_pct.toFixed(1)}%`;
+      qs('kpiTime').textContent = `${data.runtime_sec.toFixed(2)}s`;
+      qs('cineStats').textContent = `Frames=${c4.num_frames} | Auto ED=F${c4.ed_frame_auto}, ES=F${c4.es_frame_auto} | PER=${c4.peak_ejection_rate_ml_per_frame.toFixed(1)} mL/frame | PFR=${c4.peak_filling_rate_ml_per_frame.toFixed(1)} mL/frame`;
+      renderCineSvg(c4);
+      qs('qcTable').innerHTML = `<tr><td colspan="5">4D cycle analysis ran across ${c4.num_frames} frames (mean TTA disagreement ${(c4.tta_disagreements.reduce((a,b)=>a+b,0)/c4.num_frames).toFixed(3)}).</td></tr>`;
+    }
+
+    renderViewer();
+    qs('statusMsg').textContent = 'Completed.';
+  } catch (err) {
+    qs('statusMsg').textContent = `Error: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+loadPresets();
+</script>
+</body>
+</html>

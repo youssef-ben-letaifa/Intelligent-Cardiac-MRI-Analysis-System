@@ -19,7 +19,10 @@ data/
 *.nii.gz
 !examples/**/*.nii.gz
 
-# Model weights, artifacts, predictions, logs, and clinical-slice figures
+# Research paper drafts & generated paper outputs (kept local, excluded from GitHub)
+paper/
+
+# Model weights, artifacts, predictions, logs
 artifacts/
 predictions/
 outputs/
@@ -29,8 +32,11 @@ logs/
 *.pth
 *.ts
 *.onnx
+*.safetensors
 *.ckpt
-paper/generated/fig4_failure_gallery.png
+
+# Rust build artifacts
+target/
 
 # Local working files & audit trails
 todo.md
