@@ -1,0 +1,26 @@
+experiment_name: ma_qc_tta4
+bundle_dir: artifacts/pretrained
+bundle_name: ventricular_short_axis_3label
+bundle_version: "0.3.5"
+dataset_root: "ACDC database"
+inference:
+  mode: tta4
+  roi_size: [256, 256]
+  spatial_dim: 2
+  tta_views: 4
+preprocessing:
+  fov_normalize: false
+  target_spacing_mm: null
+  canvas_size: 256
+quantification:
+  myocardial_density_g_per_ml: 1.05
+  include_rv: true
+quality_control:
+  ef_error_threshold_pct: 5.0
+  min_dice_threshold: 0.80
+  calibration_split: dev
+  evaluation_split: test
+  mass_rel_diff_warn: 0.15
+  mass_rel_diff_fail: 0.30
+  lv_myo_contact_min: 0.55
+output_dir: outputs/ma_qc

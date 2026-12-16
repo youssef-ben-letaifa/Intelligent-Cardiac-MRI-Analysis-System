@@ -1,0 +1,43 @@
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Datasets (never commit clinical or challenge data)
+ACDC database/
+data/
+*.nii
+*.nii.gz
+!examples/**/*.nii.gz
+
+# Model weights, artifacts, predictions, logs, and clinical-slice figures
+artifacts/
+predictions/
+outputs/
+logs/
+*.log
+*.pt
+*.pth
+*.ts
+*.onnx
+*.ckpt
+paper/generated/fig4_failure_gallery.png
+
+# Local working files & audit trails
+todo.md
+decisions.tsv
+.audit/
+.env
+.env.*
+desktop.ini
+Thumbs.db
+.DS_Store

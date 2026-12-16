@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use CardioQuant in research, please cite this software and the upstream MONAI bundle and ACDC dataset."
+title: "CardioQuant: Reproducible Cardiac MRI Segmentation, Quantification and Measurement-Aware Quality Control"
+type: software
+version: 0.1.0
+date-released: "2026-12-15"
+license: MIT
+authors:
+  - family-names: "CardioQuant Contributors"
+    given-names: "Research Team"
+references:
+  - type: conference-paper
+    title: "Left-Ventricle Quantification Using Residual U-Net"
+    authors:
+      - family-names: "Kerfoot"
+        given-names: "Eric"
+    year: 2019
+    doi: "10.1007/978-3-030-12029-0_40"
+  - type: article
+    title: "Deep Learning Techniques for Automatic MRI Cardiac Multi-structures Segmentation and Diagnosis: Is the Problem Solved?"
+    authors:
+      - family-names: "Bernard"
+        given-names: "Olivier"
+    year: 2018
+    journal: "IEEE Transactions on Medical Imaging"
+    doi: "10.1109/TMI.2018.2837502"
