@@ -3,3 +3,9 @@
 *.py text eol=lf
 *.rs text eol=lf
 *.toml text eol=lf
+
+# Classify reference Python package/scripts as vendored so GitHub highlights the primary Rust engine
+cardioquant/** linguist-vendored
+scripts/** linguist-vendored
+tests/*.py linguist-vendored
+
